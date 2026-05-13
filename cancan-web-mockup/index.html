@@ -17,6 +17,232 @@
       This page requires JavaScript to display.
     </div>
   </noscript>
+
+<script id="__ucl_zoom_loader">
+(function() {
+  'use strict';
+  const MIN_ZOOM = 0.2;
+  const MAX_ZOOM = 3.0;
+  const STEP = 0.1;
+  let zoom = 1.0;
+  let canvas = null;
+  let panelEl = null;
+  let labelEl = null;
+  let hintEl = null;
+
+  function findCanvas() {
+    if (canvas && document.contains(canvas)) return canvas;
+    canvas = null;
+    // The design wrapper is `.design-canvas > div` (the first child, which
+    // has an identity transform that we replace with our scale).
+    const dc = document.querySelector('.design-canvas');
+    if (dc) {
+      const first = dc.firstElementChild;
+      if (first) { canvas = first; return first; }
+    }
+    // Fallback: any div with an existing matrix(...) transform inside body
+    const divs = document.querySelectorAll('#root div');
+    for (const el of divs) {
+      const cs = window.getComputedStyle(el);
+      if (cs.transform && cs.transform.startsWith('matrix(') && el.children.length > 0) {
+        canvas = el;
+        return el;
+      }
+    }
+    return null;
+  }
+
+  function applyZoom() {
+    const c = findCanvas();
+    if (!c) return;
+    c.style.transformOrigin = 'center top';
+    c.style.transform = 'scale(' + zoom + ')';
+    if (labelEl && document.contains(labelEl)) {
+      labelEl.textContent = Math.round(zoom * 100) + '%';
+    }
+  }
+
+  function showHint(text, ms) {
+    if (!hintEl || !document.contains(hintEl)) return;
+    hintEl.textContent = text;
+    hintEl.style.opacity = '1';
+    clearTimeout(showHint._t);
+    showHint._t = setTimeout(function() {
+      if (hintEl) hintEl.style.opacity = '0';
+    }, ms || 1400);
+  }
+
+  function zoomIn()    { zoom = Math.min(MAX_ZOOM, +(zoom + STEP).toFixed(2)); applyZoom(); }
+  function zoomOut()   { zoom = Math.max(MIN_ZOOM, +(zoom - STEP).toFixed(2)); applyZoom(); }
+  function zoomReset() { zoom = 1.0; applyZoom(); showHint('恢復 100%'); }
+  function zoomFit() {
+    const vh = window.innerHeight;
+    const designHeight = 1100;  // typical visible frame (iPhone height)
+    const fit = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, (vh - 80) / designHeight));
+    zoom = +fit.toFixed(2);
+    applyZoom();
+    showHint('符合視窗');
+  }
+
+  // Apply a style dict to an element via cssText so the bundler's stylesheet
+  // can't override (inline beats everything except !important elsewhere)
+  function setStyle(el, css) {
+    el.style.cssText = css;
+  }
+
+  function mkBtn(label, title) {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.title = title;
+    b.setAttribute('aria-label', title);
+    setStyle(b,
+      'width:36px;height:36px;border:none;background:transparent;cursor:pointer;' +
+      'border-radius:50%;font-size:18px;line-height:1;color:#2C3345;' +
+      'display:flex;align-items:center;justify-content:center;padding:0;' +
+      'transition:background 0.15s ease;' +
+      'font-family:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;'
+    );
+    b.addEventListener('mouseenter', function(){ b.style.background = 'rgba(44, 51, 69, 0.08)'; });
+    b.addEventListener('mouseleave', function(){ b.style.background = 'transparent'; });
+    return b;
+  }
+
+  function buildPanel() {
+    const oldPanel = document.getElementById('__ucl_panel');
+    if (oldPanel) oldPanel.remove();
+    const oldHint = document.getElementById('__ucl_hint');
+    if (oldHint) oldHint.remove();
+
+    const panel = document.createElement('div');
+    panel.id = '__ucl_panel';
+    panel.setAttribute('role', 'toolbar');
+    panel.setAttribute('aria-label', '畫面縮放');
+    setStyle(panel,
+      'position:fixed!important;bottom:20px!important;right:20px!important;' +
+      'z-index:2147483647!important;display:flex!important;align-items:center;gap:2px;' +
+      'background:rgba(255,255,255,0.96);' +
+      'backdrop-filter:blur(12px) saturate(140%);' +
+      '-webkit-backdrop-filter:blur(12px) saturate(140%);' +
+      'border:1px solid rgba(0,0,0,0.08);border-radius:999px;padding:4px;' +
+      'box-shadow:0 6px 24px rgba(0,0,0,0.12),0 1px 2px rgba(0,0,0,0.04);' +
+      'font-family:-apple-system,BlinkMacSystemFont,"PingFang TC",system-ui,sans-serif;' +
+      'user-select:none;margin:0;'
+    );
+
+    const btnOut = mkBtn('−', '縮小 (−)');
+    btnOut.addEventListener('click', zoomOut);
+
+    const label = document.createElement('div');
+    label.id = '__ucl_label';
+    label.textContent = '100%';
+    label.title = '點擊恢復 100%';
+    setStyle(label,
+      'min-width:56px;height:36px;display:flex;align-items:center;justify-content:center;' +
+      'font-size:13px;font-weight:500;color:#2C3345;cursor:pointer;' +
+      'border-radius:18px;padding:0 12px;font-variant-numeric:tabular-nums;' +
+      'font-family:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;'
+    );
+    label.addEventListener('click', zoomReset);
+    label.addEventListener('mouseenter', function(){ label.style.background = 'rgba(44, 51, 69, 0.08)'; });
+    label.addEventListener('mouseleave', function(){ label.style.background = 'transparent'; });
+
+    const btnIn = mkBtn('+', '放大 (+)');
+    btnIn.addEventListener('click', zoomIn);
+
+    const divider = document.createElement('div');
+    setStyle(divider, 'width:1px;height:18px;background:rgba(0,0,0,0.08);margin:0 4px;');
+
+    const btnFit = mkBtn('⛶', '符合視窗');
+    btnFit.addEventListener('click', zoomFit);
+
+    panel.appendChild(btnOut);
+    panel.appendChild(label);
+    panel.appendChild(btnIn);
+    panel.appendChild(divider);
+    panel.appendChild(btnFit);
+    document.body.appendChild(panel);
+
+    const hint = document.createElement('div');
+    hint.id = '__ucl_hint';
+    setStyle(hint,
+      'position:fixed!important;bottom:76px!important;right:20px!important;' +
+      'z-index:2147483646!important;background:rgba(0,0,0,0.78);color:#fff;' +
+      'padding:8px 12px;border-radius:8px;' +
+      'font-family:-apple-system,BlinkMacSystemFont,"PingFang TC",system-ui,sans-serif;' +
+      'font-size:12px;line-height:1.5;pointer-events:none;opacity:0;' +
+      'transition:opacity 0.2s ease;max-width:240px;margin:0;'
+    );
+    document.body.appendChild(hint);
+
+    panelEl = panel;
+    labelEl = label;
+    hintEl = hint;
+  }
+
+  function lockBody() {
+    if (!document.documentElement || !document.body) return;
+    document.documentElement.style.setProperty('overflow', 'hidden', 'important');
+    document.documentElement.style.setProperty('height', '100vh', 'important');
+    document.body.style.setProperty('overflow', 'hidden', 'important');
+    document.body.style.setProperty('height', '100vh', 'important');
+    document.body.style.setProperty('margin', '0', 'important');
+  }
+
+  function setupKeyboard() {
+    window.addEventListener('keydown', function(e) {
+      const t = e.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === '+' || e.key === '=') { zoomIn(); e.preventDefault(); }
+      else if (e.key === '-' || e.key === '_') { zoomOut(); e.preventDefault(); }
+      else if (e.key === '0') { zoomReset(); e.preventDefault(); }
+      else if (e.key === 'f' || e.key === 'F') { zoomFit(); e.preventDefault(); }
+    });
+  }
+
+  function start() {
+    if (!document.body) {
+      setTimeout(start, 50);
+      return;
+    }
+    lockBody();
+    setupKeyboard();
+
+    let tries = 0;
+    const iv = setInterval(function() {
+      lockBody();
+      if (findCanvas()) {
+        clearInterval(iv);
+        buildPanel();
+        applyZoom();
+        setTimeout(function() {
+          zoomFit();
+          setTimeout(function() { showHint('快捷鍵：+ / − / 0 / F', 2800); }, 600);
+        }, 200);
+
+        // Re-add panel + re-lock if bundler/anything wipes them
+        const obs = new MutationObserver(function() {
+          lockBody();
+          if (!document.body.contains(panelEl)) {
+            buildPanel();
+            applyZoom();
+          }
+        });
+        obs.observe(document.body, { childList: true, subtree: false });
+        // Also watch html/body for style attr changes
+        const styleObs = new MutationObserver(lockBody);
+        styleObs.observe(document.body, { attributes: true, attributeFilter: ['style'] });
+        styleObs.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
+      } else if (++tries > 80) {
+        clearInterval(iv);
+        if (!document.body.contains(panelEl)) buildPanel();
+      }
+    }, 200);
+  }
+  start();
+})();
+</script>
+
 </head>
 <body>
   <div id="__bundler_thumbnail">
